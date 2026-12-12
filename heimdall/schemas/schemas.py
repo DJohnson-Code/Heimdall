@@ -88,6 +88,6 @@ class DigestEntry(BaseModel):
 
 class Digest(BaseModel):
     date: date
-    entries: list[DigestEntry]
+    entries: dict[str, list[DigestEntry]]
     
     model_config = ConfigDict(extra="forbid")
