@@ -1,7 +1,7 @@
 from heimdall.config.topics import DAILY_TOPICS
 from heimdall.pipeline.summarize_article import summarize_article
 from heimdall.pipeline.article_builder import article_builder
-from heimdall.schemas.schemas import ArticleCandidate, FetchedArticle, NewsArticle, ProcessedArticle
+from heimdall.schemas.schemas import ArticleCandidate, FetchedArticle, ProcessedArticle
 from heimdall.agent.research_agent import build_research_agent
 from heimdall.db.database import check_db, SessionFactory
 from heimdall.db.sent_articles import previously_sent_articles

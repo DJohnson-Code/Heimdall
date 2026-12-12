@@ -83,20 +83,4 @@ def summarize_article(articles: list[NewsArticle]) -> list[ProcessedArticle]:
 
     return articles_processed
 
-    # Configure structured output using ArticleAnalysis
-    # (already defined at module level as structured_model_response).
 
-    # TODO: Configure bounded retries and concurrency limits.
-
-    # TODO: Submit the inputs using batch() with return_exceptions=True.
-
-    # TODO: Match each response to its original NewsArticle.
-
-    # TODO: Log and skip articles that failed after retries.
-
-    # TODO: Combine successful ArticleAnalysis and News
-
-    # TODO: Log the number of successful and failed analyses.
-
-    # TODO: Return the list of ProcessedArticle objects.
-    pass
