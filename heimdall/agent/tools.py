@@ -72,19 +72,23 @@ def search_rss(topic_name: str) -> list[dict]:
             if not title or not url or not snippet or not publisher or not published_parts:
                 continue
 
-            published_at = datetime(
-                *published_parts[:6],
-                tzinfo=timezone.utc,
-            )
+            try:
+                published_at = datetime(
+                    *published_parts[:6],
+                    tzinfo=timezone.utc,
+                )
 
-            feed_item = FeedItem(
-                title=title,
-                url=url,
-                source=source_from_url(url),
-                snippet=snippet,
-                publisher=publisher,
-                published_at=published_at,
-            )
+                feed_item = FeedItem(
+                    title=title,
+                    url=url,
+                    source=source_from_url(url),
+                    snippet=snippet,
+                    publisher=publisher,
+                    published_at=published_at,
+                )
+            except ValueError as exc:
+                print(f"[warn] Skipping malformed RSS entry in {feed_url}: {exc}")
+                continue
 
             feed_items.append(feed_item)
 
