@@ -33,7 +33,7 @@ def run() -> Digest:
                         f"Maximum final candidates: {topic.max_articles}"
                     ),
                 }]
-            })
+            }, config={"recursion_limit": 100})
         except (
             APIConnectionError,
             InternalServerError,
