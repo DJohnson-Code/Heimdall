@@ -1,8 +1,12 @@
+from langchain.agents.structured_output import StructuredOutputError
+from langgraph.errors import GraphRecursionError
+from openai import APIConnectionError, InternalServerError, RateLimitError
+
 from heimdall.config.topics import DAILY_TOPICS
 from heimdall.pipeline.summarize_article import summarize_article
 from heimdall.pipeline.article_builder import article_builder
 from heimdall.pipeline.digest_entry import digest_entry
-from heimdall.schemas.schemas import ArticleCandidate, Digest, FetchedArticle
+from heimdall.schemas.schemas import ArticleCandidate, Digest, FetchedArticle, ResearchResult
 from heimdall.agent.research_agent import build_research_agent
 from heimdall.db.database import check_db, SessionFactory
 from heimdall.db.sent_articles import previously_sent_articles
@@ -14,24 +18,40 @@ def run() -> Digest:
     all_candidates: list[ArticleCandidate] = []
     tracked_urls: set[str] = set()
     article_cache: dict[str, FetchedArticle] = {}
+    successful_topics: int = 0
 
     for topic in DAILY_TOPICS:
         heimdall = build_research_agent(article_cache)
         print(f"Researching topic: {topic.name}")
 
-        result = heimdall.invoke({
-            "messages": [{
-                "role": "user",
-                "content": (
-                    f"Topic: {topic.name}\n"
-                    f"Maximum final candidates: {topic.max_articles}"
-                ),
-            }]
-        })
+        try:
+            result = heimdall.invoke({
+                "messages": [{
+                    "role": "user",
+                    "content": (
+                        f"Topic: {topic.name}\n"
+                        f"Maximum final candidates: {topic.max_articles}"
+                    ),
+                }]
+            })
+        except (
+            APIConnectionError,
+            InternalServerError,
+            RateLimitError,
+            TimeoutError,
+            StructuredOutputError,
+            GraphRecursionError,
+        ) as exc:
+            print(f"[warn] Research failed for {topic.name}: {exc}")
+            continue
 
+        research_result = result.get("structured_response")
+        if not isinstance(research_result, ResearchResult):
+            print(f"[warn] No valid research result for {topic.name}")
+            continue
+
+        successful_topics += 1
         print(f"Finished topic: {topic.name}")
-
-        research_result = result["structured_response"]
 
         for candidate in research_result.candidates[:topic.max_articles]:
             url = str(candidate.url)
@@ -41,6 +61,9 @@ def run() -> Digest:
 
             tracked_urls.add(url)
             all_candidates.append(candidate)
+
+    if successful_topics == 0:
+        raise RuntimeError("No research topic completed successfully")
 
     news_articles = article_builder(all_candidates, article_cache)
     print(f"[debug] NewsArticles built: {len(news_articles)}")
