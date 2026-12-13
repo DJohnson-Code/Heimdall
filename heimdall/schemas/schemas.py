@@ -1,8 +1,8 @@
-from datetime import date, datetime
+from datetime import date
 from uuid import UUID, uuid4
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
 
 
 class FeedItem(BaseModel): 
@@ -10,7 +10,7 @@ class FeedItem(BaseModel):
     url: HttpUrl
     source: str = Field(min_length=1)
     publisher: str = Field(min_length=1)
-    published_at: datetime 
+    published_at: AwareDatetime
     snippet: str | None = None
 
     model_config = ConfigDict(extra="forbid")
@@ -37,7 +37,7 @@ class NewsArticle(BaseModel):
     title: str = Field(min_length=1)
     url: HttpUrl
     publisher: str = Field(min_length=1)
-    published_at: datetime
+    published_at: AwareDatetime
 
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
@@ -45,7 +45,7 @@ class SummaryInput(BaseModel):
     title: str = Field(min_length=1)
     article: str = Field(min_length=1)
     publisher: str = Field(min_length=1)
-    published_at: datetime 
+    published_at: AwareDatetime
 
     model_config = ConfigDict(extra="forbid")
 class ArticleAnalysis(BaseModel):
@@ -67,7 +67,7 @@ class ProcessedArticle(BaseModel):
     title: str = Field(min_length=1)
     url: HttpUrl
     publisher: str = Field(min_length=1)
-    published_at: datetime
+    published_at: AwareDatetime
     category: str = Field(min_length=1)
     summary: str = Field(min_length=1)
     relevance_score: int = Field(ge=0, le=100)
@@ -81,7 +81,7 @@ class DigestEntry(BaseModel):
     summary: str = Field(min_length=1)
     article_url: HttpUrl 
     category: str = Field(min_length=1)
-    published_at: datetime 
+    published_at: AwareDatetime
     relevance_score: int = Field(ge=0, le=100)
 
     model_config = ConfigDict(extra="forbid")

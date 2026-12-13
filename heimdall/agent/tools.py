@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from langchain_core.tools import tool
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from heimdall.config.topics import DAILY_TOPICS, TopicConfig
 from heimdall.schemas.schemas import FeedItem, FetchedArticle
@@ -39,6 +39,8 @@ def search_rss(topic_name: str) -> list[dict]:
     """Search the configured RSS sources for recent articles related to the topic."""
 
     topic = topic_helper(topic_name)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=topic.freshness_days)
 
     all_items: list[FeedItem] = []
 
@@ -61,15 +63,11 @@ def search_rss(topic_name: str) -> list[dict]:
         for entry in feed.entries:
             title = entry.get("title")
             url = entry.get("link")
-            snippet = (
-                entry.get("summary")
-                or entry.get("description")
-                or ""
-            )
+            snippet = entry.get("summary") or entry.get("description") or None
             publisher = entry.get("publisher") or feed.feed.get("title")
             published_parts = entry.get("published_parsed") or entry.get("updated_parsed")
 
-            if not title or not url or not snippet or not publisher or not published_parts:
+            if not title or not url or not publisher or not published_parts:
                 continue
 
             try:
@@ -77,6 +75,8 @@ def search_rss(topic_name: str) -> list[dict]:
                     *published_parts[:6],
                     tzinfo=timezone.utc,
                 )
+                if not cutoff <= published_at <= now:
+                    continue
 
                 feed_item = FeedItem(
                     title=title,
