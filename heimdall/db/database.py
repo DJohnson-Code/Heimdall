@@ -1,7 +1,10 @@
 import os
 
-from sqlalchemy import create_engine, text 
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
+
+from heimdall.db.models import SentArticle
 
 
 def get_database_url() -> str: 
@@ -17,6 +20,12 @@ def get_database_url() -> str:
 engine = create_engine(get_database_url())
 SessionFactory = sessionmaker(bind=engine)
 
-def check_db() -> None: 
-    with engine.connect() as conn: 
-        conn.execute(text("SELECT 1"))
+def check_db() -> None:
+    try:
+        with engine.connect() as conn:
+            conn.execute(select(SentArticle.url).limit(0))
+    except SQLAlchemyError as exc:
+        raise RuntimeError(
+            "Cannot query sent_articles. Check DATABASE_URL, read permissions, "
+            "and whether the Alembic migrations have been applied."
+        ) from exc
