@@ -1,3 +1,7 @@
+from contextlib import closing
+from ipaddress import IPv6Address, ip_address
+import socket
+
 import httpx
 import feedparser
 import trafilatura
@@ -14,6 +18,7 @@ MAX_ARTICLE_CHARS = 12_000
 MAX_ITEMS_PER_FEED = 3
 MAX_ITEMS_PER_TOPIC = 15
 MAX_FETCHES_PER_TOPIC = 10
+MAX_ARTICLE_REDIRECTS = 3
 
 
 def topic_helper(topic_name: str) -> TopicConfig:
@@ -34,8 +39,92 @@ def source_from_url(url: str) -> str:
     return urlparse(url).netloc.lower().removeprefix("www.")
 
 
-@tool(description="Searches rss feeds for articles related to the topic_name.")
-def search_rss(topic_name: str) -> list[dict]:
+class _UnsafeArticleDestination(httpx.RequestError):
+    """An article URL points outside the allowed public network."""
+
+
+def _public_addresses(url: httpx.URL) -> list[str]:
+    if url.scheme not in {"http", "https"} or not url.host or url.userinfo:
+        raise _UnsafeArticleDestination("Expected an HTTP(S) URL without credentials")
+
+    port = url.port if url.port is not None else (443 if url.scheme == "https" else 80)
+    if not 1 <= port <= 65535:
+        raise _UnsafeArticleDestination("Invalid article port")
+
+    try:
+        records = socket.getaddrinfo(
+            url.raw_host.decode("ascii"), port, type=socket.SOCK_STREAM
+        )
+    except OSError as exc:
+        raise httpx.ConnectError("Could not resolve article hostname") from exc
+
+    addresses: list[str] = []
+    for _, _, _, _, sockaddr in records:
+        address = ip_address(sockaddr[0])
+        if isinstance(address, IPv6Address):
+            if (
+                address.scope_id is not None
+                or address.is_site_local
+                or address.sixtofour is not None
+                or address.teredo is not None
+            ):
+                raise _UnsafeArticleDestination("Article hostname resolves to an unsupported IPv6 address")
+            if address.ipv4_mapped is not None:
+                address = address.ipv4_mapped
+        if not address.is_global or address.is_multicast or address.is_reserved:
+            raise _UnsafeArticleDestination("Article hostname resolves to a non-public address")
+        addresses.append(str(address))
+
+    return list(dict.fromkeys(addresses))
+
+
+class _PublicArticleTransport(httpx.HTTPTransport):
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        connection_error: httpx.RequestError = httpx.ConnectError("No article addresses found")
+        for address in _public_addresses(request.url):
+            # Keep the HTTP Host header and TLS identity while dialing the checked IP.
+            pinned_request = httpx.Request(
+                request.method,
+                request.url.copy_with(host=address),
+                headers=request.headers,
+                stream=request.stream,
+                extensions={
+                    **request.extensions,
+                    "sni_hostname": request.url.raw_host.decode("ascii"),
+                },
+            )
+            try:
+                return super().handle_request(pinned_request)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                connection_error = exc
+        raise connection_error
+
+
+def _get_article_response(url: str) -> httpx.Response:
+    # Avoid reusing a connection when two hostnames resolve to the same IP.
+    transport = _PublicArticleTransport(
+        trust_env=False, limits=httpx.Limits(max_keepalive_connections=0)
+    )
+    with httpx.Client(
+        transport=transport,
+        trust_env=False,
+        follow_redirects=False,
+        timeout=15,
+        headers={"User-Agent": "Heimdall/0.1"},
+    ) as client:
+        request = client.build_request("GET", url)
+        for _ in range(MAX_ARTICLE_REDIRECTS + 1):
+            with closing(client.send(request, stream=True)) as response:
+                if response.next_request is None:
+                    response.raise_for_status()
+                    response.read()
+                    return response
+                request = response.next_request
+
+        raise httpx.TooManyRedirects("Article redirect limit exceeded", request=request)
+
+
+def _search_rss(topic_name: str) -> list[dict]:
     """Search the configured RSS sources for recent articles related to the topic."""
 
     topic = topic_helper(topic_name)
@@ -99,13 +188,19 @@ def search_rss(topic_name: str) -> list[dict]:
     all_items.sort(key=lambda item: item.published_at, reverse=True)
     return [item.model_dump(mode="json") for item in all_items[:MAX_ITEMS_PER_TOPIC]]
 
-def build_fetch_article_tool(article_cache: dict[str, FetchedArticle]):
+def build_fetch_article_tool(
+    article_cache: dict[str, FetchedArticle],
+    allowed_urls: set[str],
+):
     fetch_count = 0
 
     @tool(description="Fetch article text from a URL.")
     def fetch_article(url: str) -> dict:
         """Fetch one article URL and return extracted article text."""
         nonlocal fetch_count
+
+        if url not in allowed_urls:
+            return {"ok": False, "error": "url_not_discovered"}
 
         if fetch_count >= MAX_FETCHES_PER_TOPIC: 
             return {
@@ -115,13 +210,9 @@ def build_fetch_article_tool(article_cache: dict[str, FetchedArticle]):
         fetch_count += 1
 
         try:
-            response = httpx.get(
-                url,
-                timeout=15,
-                follow_redirects=True,
-                headers={"User-Agent": "Heimdall/0.1"},
-            )
-            response.raise_for_status()
+            response = _get_article_response(url)
+        except (_UnsafeArticleDestination, httpx.InvalidURL):
+            return {"url": url, "ok": False, "error": "unsafe_destination"}
         except httpx.HTTPStatusError as exc:
             return {
                 "url": url,
@@ -177,6 +268,15 @@ def build_fetch_article_tool(article_cache: dict[str, FetchedArticle]):
             "truncated": len(article) > MAX_ARTICLE_CHARS,
         }
     return fetch_article
-    
-def build_tools(article_cache: dict[str, FetchedArticle]): 
-    return [search_rss, build_fetch_article_tool(article_cache)]
+
+def build_tools(article_cache: dict[str, FetchedArticle]):
+    allowed_urls: set[str] = set()
+
+    @tool
+    def search_rss(topic_name: str) -> list[dict]:
+        """Search the configured RSS feeds for recent articles."""
+        items = _search_rss(topic_name)
+        allowed_urls.update(item["url"] for item in items)
+        return items
+
+    return [search_rss, build_fetch_article_tool(article_cache, allowed_urls)]
