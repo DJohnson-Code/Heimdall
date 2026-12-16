@@ -15,6 +15,7 @@ from heimdall.config.topics import DAILY_TOPICS, TopicConfig
 from heimdall.schemas.schemas import FeedItem, FetchedArticle
 
 MAX_ARTICLE_CHARS = 12_000
+MAX_ARTICLE_BODY_BYTES = 2 * 1024 * 1024
 MAX_ITEMS_PER_FEED = 3
 MAX_ITEMS_PER_TOPIC = 15
 MAX_FETCHES_PER_TOPIC = 10
@@ -41,6 +42,14 @@ def source_from_url(url: str) -> str:
 
 class _UnsafeArticleDestination(httpx.RequestError):
     """An article URL points outside the allowed public network."""
+
+
+class _ArticleTooLarge(Exception):
+    """The HTML body exceeded the download limit."""
+
+
+class _UnsupportedArticleEncoding(Exception):
+    """The response used compression despite requesting uncompressed HTML."""
 
 
 def _public_addresses(url: httpx.URL) -> list[str]:
@@ -100,7 +109,24 @@ class _PublicArticleTransport(httpx.HTTPTransport):
         raise connection_error
 
 
-def _get_article_response(url: str) -> httpx.Response:
+def _read_article_html(response: httpx.Response) -> str:
+    content_encoding = response.headers.get("content-encoding", "identity")
+    if content_encoding.strip().lower() != "identity":
+        raise _UnsupportedArticleEncoding("Expected uncompressed HTML")
+
+    body = bytearray()
+    for chunk in response.iter_raw(chunk_size=64 * 1024):
+        if len(body) + len(chunk) > MAX_ARTICLE_BODY_BYTES:
+            raise _ArticleTooLarge("Article exceeds the 2 MiB limit")
+        body.extend(chunk)
+
+    try:
+        return body.decode(response.encoding or "utf-8", errors="replace")
+    except (LookupError, UnicodeError):
+        return body.decode("utf-8", errors="replace")
+
+
+def _get_article_response(url: str) -> tuple[httpx.Response, str | None]:
     # Avoid reusing a connection when two hostnames resolve to the same IP.
     transport = _PublicArticleTransport(
         trust_env=False, limits=httpx.Limits(max_keepalive_connections=0)
@@ -110,15 +136,17 @@ def _get_article_response(url: str) -> httpx.Response:
         trust_env=False,
         follow_redirects=False,
         timeout=15,
-        headers={"User-Agent": "Heimdall/0.1"},
+        headers={"User-Agent": "Heimdall/0.1", "Accept-Encoding": "identity"},
     ) as client:
         request = client.build_request("GET", url)
         for _ in range(MAX_ARTICLE_REDIRECTS + 1):
             with closing(client.send(request, stream=True)) as response:
                 if response.next_request is None:
                     response.raise_for_status()
-                    response.read()
-                    return response
+                    content_type = response.headers.get("content-type", "").lower()
+                    if "html" not in content_type:
+                        return response, None
+                    return response, _read_article_html(response)
                 request = response.next_request
 
         raise httpx.TooManyRedirects("Article redirect limit exceeded", request=request)
@@ -210,9 +238,13 @@ def build_fetch_article_tool(
         fetch_count += 1
 
         try:
-            response = _get_article_response(url)
+            response, html = _get_article_response(url)
         except (_UnsafeArticleDestination, httpx.InvalidURL):
             return {"url": url, "ok": False, "error": "unsafe_destination"}
+        except _ArticleTooLarge:
+            return {"url": url, "ok": False, "error": "article_too_large"}
+        except _UnsupportedArticleEncoding:
+            return {"url": url, "ok": False, "error": "unsupported_content_encoding"}
         except httpx.HTTPStatusError as exc:
             return {
                 "url": url,
@@ -230,8 +262,8 @@ def build_fetch_article_tool(
 
         final_url = str(response.url)
 
-        content_type = response.headers.get("content-type", "").lower()
-        if "html" not in content_type:
+        if html is None:
+            content_type = response.headers.get("content-type", "").lower()
             return {
                 "url": final_url,
                 "ok": False,
@@ -240,7 +272,7 @@ def build_fetch_article_tool(
                 "status_code": response.status_code,
             }
 
-        article = trafilatura.extract(response.text, url=final_url) or ""
+        article = trafilatura.extract(html, url=final_url) or ""
 
         if not article:
             return {
