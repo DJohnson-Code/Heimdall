@@ -216,6 +216,17 @@ def _search_rss(topic_name: str) -> list[dict]:
     all_items.sort(key=lambda item: item.published_at, reverse=True)
     return [item.model_dump(mode="json") for item in all_items[:MAX_ITEMS_PER_TOPIC]]
 
+
+def _article_tool_result(fetched: FetchedArticle) -> dict:
+    return {
+        "url": str(fetched.final_url),
+        "ok": True,
+        "source": fetched.source,
+        "article": fetched.article[:MAX_ARTICLE_CHARS],
+        "truncated": len(fetched.article) > MAX_ARTICLE_CHARS,
+    }
+
+
 def build_fetch_article_tool(
     article_cache: dict[str, FetchedArticle],
     allowed_urls: set[str],
@@ -229,6 +240,10 @@ def build_fetch_article_tool(
 
         if url not in allowed_urls:
             return {"ok": False, "error": "url_not_discovered"}
+
+        cached = article_cache.get(url)
+        if cached is not None:
+            return _article_tool_result(cached)
 
         if fetch_count >= MAX_FETCHES_PER_TOPIC: 
             return {
@@ -291,14 +306,7 @@ def build_fetch_article_tool(
 
         article_cache[url] = cached_article
 
-        return {
-            "url": final_url,
-            "ok": True,
-            "status_code": response.status_code,
-            "source": source_from_url(final_url),
-            "article": article[:MAX_ARTICLE_CHARS],
-            "truncated": len(article) > MAX_ARTICLE_CHARS,
-        }
+        return {**_article_tool_result(cached_article), "status_code": response.status_code}
     return fetch_article
 
 def build_tools(article_cache: dict[str, FetchedArticle]):
