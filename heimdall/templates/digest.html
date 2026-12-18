@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light only">
+  <meta name="supported-color-schemes" content="light only">
+  <title>Heimdall Digest - {{ digest.date.strftime('%B') }} {{ digest.date.day }}, {{ digest.date.year }}</title>
+  <style>
+    /* Gmail only keeps <style> blocks in <head>. Critical styles are also inline. */
+    @media screen and (max-width: 600px) {
+      .container { width: 100% !important; }
+      .px { padding-left: 20px !important; padding-right: 20px !important; }
+      .headline { font-size: 22px !important; line-height: 28px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f3f4f6;">
+  {% set total_articles = digest.entries.values() | map('length') | sum %}
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f3f4f6;">
+    <tr>
+      <td align="center" style="padding: 24px 12px;">
+
+        <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width: 600px; max-width: 600px;">
+
+          <!-- Masthead -->
+          <tr>
+            <td class="px" style="background-color: #0f172a; padding: 32px 32px 28px 32px; border-radius: 8px 8px 0 0;">
+              <div style="font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 16px; letter-spacing: 2px; text-transform: uppercase; color: #93c5fd; font-weight: bold;">Heimdall Digest</div>
+              <div class="headline" style="font-family: Arial, Helvetica, sans-serif; font-size: 26px; line-height: 32px; font-weight: bold; color: #ffffff; padding-top: 8px;">{{ digest.date.strftime('%A') }}, {{ digest.date.strftime('%B') }} {{ digest.date.day }}</div>
+              <div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 20px; color: #cbd5e1; padding-top: 8px;">{{ total_articles }} article{{ '' if total_articles == 1 else 's' }} across {{ digest.entries | length }} categor{{ 'y' if digest.entries | length == 1 else 'ies' }}</div>
+            </td>
+          </tr>
+
+          {% for category, entries in digest.entries.items() %}
+          <!-- Category: {{ category }} -->
+          <tr>
+            <td style="height: 16px; line-height: 16px; font-size: 0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-top: 4px solid #2563eb; border-radius: 4px; padding: 0;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td class="px" style="padding: 24px 32px 8px 32px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 18px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: bold; color: #1d4ed8;">{{ category }}</td>
+                </tr>
+
+                {% for entry in entries %}
+                <tr>
+                  <td class="px" style="padding: 16px 32px 20px 32px;{% if not loop.first %} border-top: 1px solid #e5e7eb;{% endif %}">
+                    <a href="{{ entry.article_url }}" style="font-family: Arial, Helvetica, sans-serif; font-size: 19px; line-height: 26px; font-weight: bold; color: #0f172a; text-decoration: none;">{{ entry.title }}</a>
+                    <div style="font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 18px; color: #6b7280; padding-top: 6px;">{{ entry.publisher }} &middot; {{ entry.published_at.strftime('%b') }} {{ entry.published_at.day }}, {{ entry.published_at.year }}</div>
+                    <div style="font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 24px; color: #374151; padding-top: 12px;">{{ entry.summary }}</div>
+                    <div style="padding-top: 12px;">
+                      <a href="{{ entry.article_url }}" style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 20px; font-weight: bold; color: #2563eb; text-decoration: underline;">Read the full article &rarr;</a>
+                    </div>
+                  </td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td class="px" style="padding: 8px 32px 24px 32px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 22px; font-style: italic; color: #6b7280;">No qualifying articles today.</td>
+                </tr>
+                {% endfor %}
+              </table>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td style="height: 16px; line-height: 16px; font-size: 0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td class="px" style="background-color: #ffffff; border-top: 4px solid #2563eb; border-radius: 4px; padding: 32px; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 24px; color: #374151;">No qualifying articles in today's digest.</td>
+          </tr>
+          {% endfor %}
+
+          <!-- Footer -->
+          <tr>
+            <td class="px" style="padding: 24px 32px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 18px; color: #6b7280; text-align: center;">
+              Generated by Heimdall &middot; Summaries are machine-written; open the source article to verify details.
+            </td>
+          </tr>
+
+        </table>
+
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
