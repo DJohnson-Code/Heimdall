@@ -250,6 +250,9 @@ docs/
 *.sqlite3
 *.db
 
+# Local logs
+/logs/
+
 # OS/editor noise
 .DS_Store
 .vscode/
