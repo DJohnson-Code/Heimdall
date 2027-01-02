@@ -1,3 +1,4 @@
+import logging
 import smtplib
 import ssl
 
@@ -6,6 +7,8 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 
 from heimdall.schemas.schemas import Digest
 from heimdall.config.email_config import SENDER, RECEIVER, SMTP_HOST, SMTP_PORT, SMTP_TIMEOUT, SMTP_PASSWORD
+
+logger = logging.getLogger(__name__)
 
 env = Environment(
     loader=PackageLoader("heimdall", "templates"),
@@ -32,15 +35,23 @@ def construct_email(digest: Digest) -> EmailMessage:
 
 
 def send_email(email: EmailMessage) -> None:
-    with smtplib.SMTP(
-        host=SMTP_HOST,
-        port=SMTP_PORT, 
-        timeout=SMTP_TIMEOUT,
-    ) as server: 
+    logger.info("Sending email")
 
-        server.starttls(context=sslcontext)
-        server.ehlo()
+    try:
+        with smtplib.SMTP(
+            host=SMTP_HOST,
+            port=SMTP_PORT,
+            timeout=SMTP_TIMEOUT,
+        ) as server:
 
-        server.login(SENDER, SMTP_PASSWORD)
+            server.starttls(context=sslcontext)
+            server.ehlo()
 
-        server.send_message(email)
+            server.login(SENDER, SMTP_PASSWORD)
+
+            server.send_message(email)
+            logger.info("SMTP accepted")
+
+    except OSError:
+        logger.exception("Failed to send email")
+        raise
