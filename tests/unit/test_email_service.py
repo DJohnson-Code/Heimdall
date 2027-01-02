@@ -1,3 +1,4 @@
+import pytest
 from email.message import EmailMessage
 from unittest.mock import patch
 
@@ -30,3 +31,12 @@ def test_send_email_success() -> None:
             mock_server.login.assert_called_once_with("sender", "password")
             mock_server.send_message.assert_called_once_with(test_email)
 
+
+def test_send_email_connection_fail() -> None:
+    test_email = EmailMessage()
+
+    with patch("heimdall.delivery.email_service.smtplib.SMTP") as mock_smtp:
+        mock_smtp.side_effect = OSError("Connection failed")
+
+        with pytest.raises(OSError, match="Connection failed"):
+            send_email(test_email)
