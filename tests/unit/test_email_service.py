@@ -1,11 +1,13 @@
-import pytest
 from email.message import EmailMessage
 from unittest.mock import patch
 
 from heimdall.delivery.email_service import send_email, sslcontext
 
+import pytest, logging
 
-def test_send_email_success() -> None:
+
+def test_send_email_success(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
 
     test_email = EmailMessage()
 
@@ -30,9 +32,14 @@ def test_send_email_success() -> None:
             mock_server.ehlo.assert_called_once_with()
             mock_server.login.assert_called_once_with("sender", "password")
             mock_server.send_message.assert_called_once_with(test_email)
+        assert "Sending email" in caplog.messages
+        assert "SMTP accepted" in caplog.messages
 
 
-def test_send_email_connection_fail() -> None:
+def test_send_email_connection_fail(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+
     test_email = EmailMessage()
 
     with patch("heimdall.delivery.email_service.smtplib.SMTP") as mock_smtp:
@@ -40,3 +47,4 @@ def test_send_email_connection_fail() -> None:
 
         with pytest.raises(OSError, match="Connection failed"):
             send_email(test_email)
+        assert "Failed to send email" in caplog.messages
